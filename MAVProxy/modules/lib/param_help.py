@@ -138,6 +138,9 @@ class ParamHelp:
             if len(a2) == 2:
                 ret[a2[0]] = a2[1]
         return ret
+    
+    def fits_in_bits(self, value: int, bits: int) -> bool:
+        return value < (1 << bits)
 
     def param_info(self, param, value):
         '''return info string for a param value'''
@@ -226,6 +229,47 @@ class ParamHelp:
         htree = self.param_help_tree(True)
         if htree is None:
             return
+        
+        for param in params.keys():
+            print(f"{param}: {params[param]}")
+            value = params[param]
+            try:
+                help = htree[param]
+            except KeyError:
+                print("\t%s: not found in documentation" % (param,))
+                problems_found = True
+                continue
+            for f in getattr(help, "field", []):
+                if f.get('name') == "Range":
+                    min_value, max_value = str(f).split()
+                    if min_value is not None and round(float(value), 4) < float(min_value):
+                        print(f"Range min={min_value} max={max_value}")
+                        print(f"Value {value} below minimum of {min_value}")
+                        if int(value) == 0 or int(value) == -1:
+                            print("WARNING: Please check value of %s - it is set to %s which may be a sentinel value" % (param, value))
+                        problems_found = True
+                    elif max_value is not None and round(float(value), 4) > float(max_value):
+                        print(f"Range min={min_value} max={max_value}")
+                        print(f"Value {value} above maximum of {max_value}")
+                        problems_found = True
+            for f in getattr(help, "bitmask", []):
+                bitmask_size = len(getattr(f, "bit", []))
+                bitmask_range = []
+                for b in getattr(f, "bit", []):
+                    bitmask_range.append(b.get('code'))
+                if not self.fits_in_bits(value, bitmask_size):
+                    print(f"{param}: value {value} not in Bitmask ({bitmask_range})")
+                    problems_found = True
+            values = self.get_Values_from_help(help)
+            if len(values) == 0:
+                continue
+            value_values = [float(x.get("code")) for x in values]
+            if value not in value_values:
+                print("\t%s: value %f not in Values (%s)" %
+                        (param, value, str(value_values)))
+                problems_found = True
+
+        return
         for param in params.keys():
             if param.startswith("SIM_"):
                 # no documentation for these ATM
